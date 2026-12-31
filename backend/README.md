@@ -4,6 +4,7 @@ For one-terminal local/Codespaces development, see the [workspace startup instru
 
 # Select the GitHub account with push access
 gh auth switch --hostname github.com --user talhatlh3
+gh auth switch --hostname github.com --user talhaimran3
 
 # Configure Git to use GitHub CLI authentication
 gh auth setup-git
