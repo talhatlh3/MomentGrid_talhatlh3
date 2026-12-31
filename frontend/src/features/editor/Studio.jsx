@@ -13,6 +13,7 @@ import './studio.css';
 import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
+import StudioEditAssistant from './StudioEditAssistant.jsx';
 import { commitStudioHistory, undoStudioHistory, redoStudioHistory } from './studio-history.js';
 import { applyRankingRecommendations } from './ranking-recommendations.js';
 import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
@@ -71,9 +72,8 @@ export default function Studio() {
   const saveLock = useRef(false);
   const [processing, setProcessing] = useState(false);
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
-  const [mode, setMode] = useState(initialMode);
   const [assets, setAssets] = useState([]);
-  const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [], title: initialDesign.title }, future: [] });
+  const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [], title: initialDesign.title, mode: initialMode }, future: [] });
   const [selectedId, setSelectedId] = useState(null);
   const [position, setPosition] = useState(0);
   const [seekRequest, setSeekRequest] = useState(null);
@@ -97,7 +97,7 @@ export default function Studio() {
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
   const urls = useRef(new Set());
-  const { clips, tracks } = history.present;
+  const { clips, tracks, mode } = history.present;
   function setTracks(update) {
     setHistory(previous => {
       const current = previous.present;
@@ -123,9 +123,9 @@ export default function Studio() {
     loadProject(projectId).then(doc => {
       if (!active) return;
       const { assets: loaded, jobs, ...data } = doc;
-      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setResearchBrief(data.researchBrief || ''); setDesignSettings(data.design);
+      setName(data.name); setFolder(data.folder || ''); setScript(data.script); setResearchBrief(data.researchBrief || ''); setDesignSettings(data.design);
       const loadedClips = normalizeRanks(data.clips);
-      setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks, title: data.design.title }, future: [] });
+      setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks, title: data.design.title, mode: data.mode }, future: [] });
       setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script, researchBrief: data.researchBrief || '',
         design: data.design, clips: loadedClips, tracks: data.tracks,
@@ -351,13 +351,13 @@ export default function Studio() {
 
   function undo() {
     setHistory(previous => {
-      return undoStudioHistory(previous, mode === 'Ranking Videos' ? MAX_RANKS : Infinity);
+      return undoStudioHistory(previous);
     });
   }
 
   function redo() {
     setHistory(previous => {
-      return redoStudioHistory(previous, mode === 'Ranking Videos' ? MAX_RANKS : Infinity);
+      return redoStudioHistory(previous);
     });
   }
 
@@ -536,7 +536,7 @@ export default function Studio() {
 
   function setCreationMode(next) {
     if (next === 'Ranking Videos' && clips.length > MAX_RANKS) { setError('Ranking Studio supports up to 20 clips.'); return false; }
-    setMode(next);
+    if (next !== mode) commitEdit({ clips, tracks, mode: next });
     return true;
   }
 
@@ -567,8 +567,9 @@ export default function Studio() {
   function rankSelected(ids) {
     if (ids.length !== clips.length && !window.confirm('Use only the selected clips in this ranking? Other clips remain in the media library. Undo can restore the previous timeline.')) return;
     if (tracks.some(t => !t.sourceClipId) && !window.confirm('Independent timed tracks are project-relative. Review their positions after changing playback order. Continue?')) return;
-    editClips(previous => previous.filter(c => ids.includes(c.id)).map(c => ({ ...c, role: 'rank' })));
-    setMode('Ranking Videos');
+    const next = normalizeRanks(clips.filter(c => ids.includes(c.id)).map(c => ({ ...c, role: 'rank' })));
+    if (next.length > MAX_RANKS) { setError('Ranking Studio supports up to 20 clips.'); return; }
+    commitEdit({ clips: next, tracks: syncCaptions(tracks, next), mode: 'Ranking Videos' });
     selectClip(ids[0]);
   }
 
@@ -644,6 +645,11 @@ export default function Studio() {
     <StudioLayout
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist(true).catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
+        <StudioEditAssistant present={history.present} assets={assets} selectedId={selected?.id} jobs={jobs} busy={busy}
+          onApply={next => {
+            commitEdit(next);
+            if (selected && !next.clips.some(clip => clip.id === selected.id)) selectClip(next.clips[0]?.id || null);
+          }} onScan={settings => submit('moments', settings)}/>
         {researchBrief && <details className="studio-notification" style={{ display: 'block' }}>
           <summary>Research brief</summary>
           <p>Reference only. Review originality and rights before importing media. This is not narration.</p>

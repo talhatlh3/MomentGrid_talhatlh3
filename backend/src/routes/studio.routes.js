@@ -10,6 +10,7 @@ import { sameAIChain } from '../services/ai-chain-match.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
+import { planStudioEdit } from '../services/studio-assistant.js';
 import { PROJECT_RESERVE, workspaceStorage, reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
 import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, updateProjectDetails } from '../services/studio-document.js';
 
@@ -39,6 +40,9 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const projects = await db.studioProject.findMany({ where: { owner: req.user.email.toLowerCase() }, orderBy: { updatedAt: 'desc' }, select: { id: true, document: true, updatedAt: true } });
     const { summary, byProject } = await workspaceStorage(db);
     res.json({ csrfToken: token(req), storage: summary, projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, updatedAt: p.updatedAt, storage: byProject.get(p.id) })) });
+  }));
+  router.post('/edit-assistant', wrap(async (req, res) => {
+    res.json(await planStudioEdit(req.body || {}, db));
   }));
   router.post('/', wrap(async (req, res) => {
     validateDocument(req.body);

@@ -1,0 +1,33 @@
+.studio-notification.studio-edit-assistant {
+  display: block;
+}
+
+.studio-edit-assistant > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.studio-edit-assistant-content {
+  box-sizing: border-box;
+  max-height: min(44vh, 24rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.6rem 0.35rem 0.35rem;
+}
+
+.studio-edit-assistant-content p,
+.studio-edit-assistant-content ul {
+  margin-block: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.studio-edit-assistant-messages {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: 0.65rem;
+}
+
+.studio-edit-assistant textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
