@@ -65,4 +65,6 @@ export const confirmAIAssistantAction = (id, csrfToken) => post('/actions/' + en
 export const cancelAIAssistantAction = (id, csrfToken) => post('/actions/' + encodeURIComponent(id) + '/cancel', {}, csrfToken);
 
 export const getDiscoveryProviders = () => request('/research/providers');
+export const updateDiscoverySettings = (body, csrfToken) => post('/research/providers/settings', body, csrfToken);
+export const addManualDiscovery = (body, csrfToken) => post('/research/manual', body, csrfToken);
 export const getDiscoveryHistory = videoId => request('/research/history/' + encodeURIComponent(videoId));

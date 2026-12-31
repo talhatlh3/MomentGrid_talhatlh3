@@ -289,6 +289,15 @@ model DiscoveryQuota {
   checkedAt  DateTime?
 }
 
+model DiscoverySettings {
+  id                    String   @id
+  apifyEnabled          Boolean  @default(false)
+  unofficialEnabled     Boolean  @default(false)
+  researchApiEnabled    Boolean  @default(false)
+  instagramSessionReady Boolean  @default(false)
+  updatedAt             DateTime @updatedAt
+}
+
 model DiscoverySnapshot {
   owner     String
   videoId   String

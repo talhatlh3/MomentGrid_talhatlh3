@@ -16,6 +16,40 @@ export function discoveryPlatform(input) {
   return platform;
 }
 
+export async function getDiscoverySettings(db, env = process.env) {
+  const saved = db.discoverySettings?.findUnique
+    ? await db.discoverySettings.findUnique({ where: { id: 'owner' } })
+    : null;
+  return {
+    apifyEnabled: saved?.apifyEnabled ?? Boolean(env.APIFY_API_TOKEN?.trim()),
+    unofficialEnabled: saved?.unofficialEnabled ?? false,
+    researchApiEnabled: saved?.researchApiEnabled ?? false,
+    instagramSessionReady: saved?.instagramSessionReady ?? Boolean(env.INSTAGRAM_SESSION_FILE?.trim()),
+    apifyConfigured: Boolean(env.APIFY_API_TOKEN?.trim()),
+    researchApiConfigured: Boolean(env.TIKTOK_RESEARCH_ACCESS_TOKEN?.trim()),
+    instagramConfigured: Boolean(env.INSTAGRAM_USERNAME?.trim() && env.INSTAGRAM_SESSION_FILE?.trim())
+  };
+}
+
+export async function updateDiscoverySettings(db, input, env = process.env) {
+  const body = input || {};
+  for (const key of ['apifyEnabled', 'unofficialEnabled', 'researchApiEnabled']) {
+    if (body[key] !== undefined && typeof body[key] !== 'boolean') throw fail(400, 'Discovery settings must be boolean values.');
+  }
+  const current = await getDiscoverySettings(db, env);
+  const next = {
+    apifyEnabled: body.apifyEnabled ?? current.apifyEnabled,
+    unofficialEnabled: body.unofficialEnabled ?? current.unofficialEnabled,
+    researchApiEnabled: body.researchApiEnabled ?? current.researchApiEnabled,
+    instagramSessionReady: current.instagramConfigured
+  };
+  if (next.apifyEnabled && !current.apifyConfigured) throw fail(409, 'Set APIFY_API_TOKEN on the backend before enabling Apify.');
+  if (next.researchApiEnabled && !current.researchApiConfigured) throw fail(409, 'TikTok Research API is not configured or approved.');
+  if (!next.unofficialEnabled) next.researchApiEnabled = false;
+  const saved = await db.discoverySettings.upsert({ where: { id: 'owner' }, create: { id: 'owner', ...next }, update: next });
+  return { ...saved, apifyConfigured: current.apifyConfigured, researchApiConfigured: current.researchApiConfigured, instagramConfigured: current.instagramConfigured };
+}
+
 export function discoveryFilters(input) {
   const minimumViews = input?.minimumViews ?? '0';
   const verifiedOnly = input?.verifiedOnly ?? false;
@@ -97,12 +131,14 @@ export async function discoveryDiagnostics(db, env = process.env, now = new Date
   const connection = await db.youtubeConnection.findUnique({ where: { id: 'owner' }, select: { scopes: true } });
   const configured = Boolean(env.YOUTUBE_API_KEY?.trim() || connection?.scopes?.split(/\s+/).includes('https://www.googleapis.com/auth/youtube.readonly'));
   const quota = await db.discoveryQuota.findUnique({ where: { day: discoveryDay(now) } });
+  const settings = await getDiscoverySettings(db, env);
   return {
+    settings,
     providers: [
       { id: 'youtube', name: 'YouTube', enabled: true, configured, status: !configured ? 'not-configured' : quota?.lastStatus || 'not-tested',
         detail: 'Official Data API; raw public statistics only.', checkedAt: quota?.checkedAt ?? null },
-      { id: 'instagram', name: 'Instagram', enabled: false, status: 'blocked', detail: 'No authorized free public Reels view-count search validated. Unofficial providers are disabled.' },
-      { id: 'tiktok', name: 'TikTok', enabled: false, status: 'blocked', detail: 'Unofficial search not validated; Research API requires non-profit research approval.' }
+      { id: 'instagram', name: 'Instagram', enabled: settings.unofficialEnabled && settings.instagramConfigured, status: settings.instagramConfigured ? 'ready-for-manual-review' : 'not-configured', detail: 'Authenticated session is optional and unofficial. Original-post statistics must be manually verified.' },
+      { id: 'tiktok', name: 'TikTok', enabled: settings.apifyEnabled && settings.apifyConfigured, status: settings.apifyConfigured ? 'ready-for-search' : 'not-configured', detail: 'Apify is third-party. Results must be checked against the original post; no paid run is allowed.' }
     ],
     requests: quota?.requests ?? 0, limit: DISCOVERY_LIMIT, retentionDays: RETENTION_DAYS
   };

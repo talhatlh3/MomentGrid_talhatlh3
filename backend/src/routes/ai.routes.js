@@ -10,7 +10,7 @@ import { taskChain } from '../services/ai-task-routing.js';
 import { sameAIChain } from '../services/ai-chain-match.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
 import { searchVideos } from '../services/research.js';
-import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery } from '../services/discovery.js';
+import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery, updateDiscoverySettings } from '../services/discovery.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { getMediaWorkerHealth } from '../services/assistant-monitor.js';
@@ -313,6 +313,24 @@ export function createAIRouter(env = process.env, service, db) {
   router.get('/research/providers', async (req, res) => {
     try { res.json(await discoveryDiagnostics(store, env)); }
     catch { res.status(503).json({ error: 'Discovery diagnostics unavailable. Check the database migration.' }); }
+  });
+  router.post('/research/providers/settings', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid discovery settings request.' });
+    try { res.json(await updateDiscoverySettings(store, req.body, env)); }
+    catch (error) { safeError(res, error); }
+  });
+  router.post('/research/manual', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid manual research request.' });
+    const { url, views, likes, comments, publishedAt, title = '', author = '' } = req.body || {};
+    let parsed;
+    try { parsed = new URL(String(url || '')); } catch { return res.status(400).json({ error: 'Enter a valid public Instagram or TikTok URL.' }); }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (!['instagram.com', 'tiktok.com'].some(value => host === value || host.endsWith('.' + value))) return res.status(400).json({ error: 'Only Instagram and TikTok URLs are supported.' });
+    const count = value => value === '' || value == null ? null : (/^\d{1,19}$/.test(String(value)) ? String(value) : false);
+    const checkedViews = count(views);
+    if (checkedViews === false) return res.status(400).json({ error: 'Views must be a whole number.' });
+    if (publishedAt && (!Number.isFinite(Date.parse(publishedAt)) || Date.parse(publishedAt) > Date.now())) return res.status(400).json({ error: 'Enter a valid past publication date.' });
+    res.status(201).json({ video: { id: url, url, platform: host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'tiktok' : 'instagram', title: String(title).slice(0, 200), author: String(author).slice(0, 100), views: checkedViews, likes: count(likes) || null, comments: count(comments) || null, publishedAt: publishedAt || null, checkedAt: new Date().toISOString(), verification: 'manual-browser', provider: 'Manual browser verification' } });
   });
   router.get('/research/history/:videoId', async (req, res) => {
     try { res.json({ snapshots: await discoveryHistory(store, req.user.email.toLowerCase(), req.params.videoId) }); }

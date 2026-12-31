@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryProviders, getDiscoveryHistory
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryProviders, getDiscoveryHistory, updateDiscoverySettings, addManualDiscovery
 } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
@@ -125,6 +125,7 @@ export default function ResearchPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [routingError, setRoutingError] = useState('');
+  const [manual, setManual] = useState({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
 
   async function loadChain() {
     setConsent(false);
@@ -146,6 +147,24 @@ export default function ResearchPage() {
   async function refreshDiagnostics() {
     try { setDiagnostics(await getDiscoveryProviders()); setDiagnosticsError(''); }
     catch (err) { setDiagnosticsError(err.message); }
+  }
+
+  async function changeDiscoverySetting(key, value) {
+    try {
+      const next = await updateDiscoverySettings({ [key]: value }, csrf);
+      setDiagnostics(previous => previous ? { ...previous, settings: next } : previous);
+      await refreshDiagnostics();
+    } catch (err) { setDiagnosticsError(err.message); }
+  }
+
+  async function addManual(event) {
+    event.preventDefault();
+    try {
+      const data = await addManualDiscovery(manual, csrf);
+      setVideos(previous => [data.video, ...previous]);
+      setManual({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
+      setError('Manual video added. Statistics are not API-verified.');
+    } catch (err) { setError(err.message); }
   }
 
   useEffect(() => {
@@ -296,6 +315,12 @@ export default function ResearchPage() {
               {provider.checkedAt && <small>Last checked {new Date(provider.checkedAt).toLocaleString()}</small>}
             </article>)}
           </div>
+          <div className="mg-discovery-settings">
+            <strong>Optional providers</strong>
+            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.apifyEnabled)} disabled={!diagnostics.settings?.apifyConfigured || !csrf} onChange={event => changeDiscoverySetting('apifyEnabled', event.target.checked)}/> Enable Apify TikTok discovery <small>{diagnostics.settings?.apifyConfigured ? 'configured' : 'APIFY_API_TOKEN missing'}</small></label>
+            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.unofficialEnabled)} disabled={!csrf} onChange={event => changeDiscoverySetting('unofficialEnabled', event.target.checked)}/> Allow unofficial Instagram/TikTok adapters <small>off by default; original-post verification required</small></label>
+            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.researchApiEnabled)} disabled={!diagnostics.settings?.researchApiConfigured || !csrf} onChange={event => changeDiscoverySetting('researchApiEnabled', event.target.checked)}/> TikTok Research API <small>{diagnostics.settings?.researchApiConfigured ? 'token configured' : 'not approved/configured'}</small></label>
+          </div>
           <small>{diagnostics.requests} / {diagnostics.limit} MomentGrid search requests today · resets midnight Pacific time. Provider quota may be lower or shared with other apps.</small>
         </>}
       </section>
@@ -343,6 +368,16 @@ export default function ResearchPage() {
           <label className="mg-ai-check"><input type="checkbox" disabled={type === 'channel'} checked={verifiedOnly} onChange={event => setVerifiedOnly(event.target.checked)}/> Verified views and publication date only</label>
           <label className="mg-ai-check"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)}/> Up to 3 minutes (not a verified Shorts classification)</label>
           <small>Filters apply to each returned page; search is not exhaustive. Requests use your connected YouTube Data API quota.</small>
+        </div>
+      </form>
+      <form className="mg-ai-panel mg-research-search-panel" onSubmit={addManual}>
+        <div className="mg-ai-section-heading"><div><span className="mg-research-panel-kicker">MANUAL REVIEW</span><h2>Add Instagram or TikTok URL</h2><p>Open the original post in your browser and enter the visible statistics.</p></div><span className="mg-research-source-label">MANUAL BROWSER VERIFICATION</span></div>
+        <div className="mg-research-search">
+          <label className="mg-ai-field mg-research-query-field">Public URL<input value={manual.url} onChange={event => setManual({ ...manual, url: event.target.value })} placeholder="https://www.instagram.com/reel/..." required /></label>
+          <label className="mg-ai-field">Views<input inputMode="numeric" value={manual.views} onChange={event => setManual({ ...manual, views: event.target.value })} /></label>
+          <label className="mg-ai-field">Likes<input inputMode="numeric" value={manual.likes} onChange={event => setManual({ ...manual, likes: event.target.value })} /></label>
+          <label className="mg-ai-field">Comments<input inputMode="numeric" value={manual.comments} onChange={event => setManual({ ...manual, comments: event.target.value })} /></label>
+          <button type="submit" className="mg-primary-button" disabled={!csrf}>Add manual result</button>
         </div>
       </form>
 
